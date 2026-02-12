@@ -1,0 +1,25 @@
+# --- IDE & System ---
+.idea/
+.DS_Store
+*.iml
+
+# --- Java (Maven) ---
+target/
+*.class
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+
+# --- Docker & Data (Important!) ---
+# Do not upload your database files
+postgres_data/
+incoming_data/.done/
+.gitattributes
+
+# --- Logs & Temp ---
+*.log
+
