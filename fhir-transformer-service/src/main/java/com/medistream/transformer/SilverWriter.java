@@ -11,79 +11,91 @@ import java.time.LocalDateTime;
 
 @Component
 public class SilverWriter {
-
     private static final Logger log = LoggerFactory.getLogger(SilverWriter.class);
 
     @Autowired
-    private JdbcTemplate jdbcTemplate; // Spring handles this assignment
-
+    private JdbcTemplate jdbcTemplate;
     private final ObjectMapper mapper = new ObjectMapper();
 
     public void saveToSilver(String fhirJson) {
         try {
             JsonNode root = mapper.readTree(fhirJson);
+            JsonNode entries = root.path("entry");
 
-            // 1. Resource Extraction
-            JsonNode entry = root.path("entry");
-            JsonNode patientNode = findResource(entry, "Patient");
-            JsonNode encounterNode = findResource(entry, "Encounter");
+            // 1. Extract Core Resources
+            JsonNode patientNode = findResource(entries, "Patient");
+            JsonNode encounterNode = findResource(entries, "Encounter");
 
-            if (patientNode == null || encounterNode == null) {
-                log.error("❌ Silver Writer: Received an incomplete FHIR Bundle.");
-                return;
-            }
+            if (patientNode == null || encounterNode == null) return;
 
-            // 2. Data Mapping
             String patientId = patientNode.path("id").asText();
-            String family = patientNode.path("name").get(0).path("family").asText();
-            String given = patientNode.path("name").get(0).path("given").get(0).asText();
-            String fullName = given + " " + family;
-            String gender = patientNode.path("gender").asText();
-
             String encounterId = "ENC-" + System.currentTimeMillis();
-            String department = encounterNode.path("location").get(0).path("location").path("display").asText();
-            String doctor = encounterNode.path("participant").get(0).path("individual").path("display").asText();
 
-            // 3. STEP ONE: QUALITY GATE
-            boolean isValid = patientId != null && !patientId.trim().isEmpty();
-            jdbcTemplate.update("INSERT INTO silver.quality_logs (encounter_id, rule_name, status) VALUES (?, ?, ?)",
-                    encounterId, "COMPLETENESS_CHECK", isValid ? "PASSED" : "FAILED");
+            // 2. QUALITY GATE & PATIENT UPSERT
+            if (patientId == null || patientId.isEmpty()) return;
+            upsertPatient(patientNode, patientId);
 
-            if (!isValid) {
-                log.warn("⚠️ Quality Gate: Record rejected for missing Patient ID.");
-                return;
+            // 3. PERSIST ENCOUNTER
+            saveEncounter(encounterNode, encounterId, patientId, fhirJson);
+
+            // 4. NEW: PERSIST CLINICAL DATA (DIAGNOSES & VITALS)
+            for (JsonNode entry : entries) {
+                JsonNode res = entry.path("resource");
+                String type = res.path("resourceType").asText();
+
+                if ("Condition".equals(type)) {
+                    saveDiagnosis(res, encounterId, patientId);
+                } else if ("Observation".equals(type)) {
+                    saveObservation(res, encounterId, patientId);
+                }
             }
 
-            // 4. STEP TWO: MASTER PATIENT UPSERT
-            String upsertPatientSql = """
-                INSERT INTO silver.patients (patient_id, patient_name, gender, updated_at)
-                VALUES (?, ?, ?, CURRENT_TIMESTAMP)
-                ON CONFLICT (patient_id) DO UPDATE SET 
-                    patient_name = EXCLUDED.patient_name, 
-                    gender = EXCLUDED.gender, 
-                    updated_at = CURRENT_TIMESTAMP
-                """;
-            jdbcTemplate.update(upsertPatientSql, patientId, fullName, gender);
-
-            // 5. STEP THREE: ENCOUNTER RECORD
-            String insertEncounterSql = """
-                INSERT INTO silver.encounters (encounter_id, patient_id, admit_ts, department, attending_physician, full_fhir_json)
-                VALUES (?, ?, ?, ?, ?, ?::jsonb)
-                """;
-            jdbcTemplate.update(insertEncounterSql, encounterId, patientId, LocalDateTime.now(), department, doctor, fhirJson);
-
-            log.info("🏥 Silver Layer: Successfully persisted admission for {} under Dr. {}", fullName, doctor);
+            log.info("🏥 Clinical Snapshot Saved: Patient {} | Encounter {}", patientId, encounterId);
 
         } catch (Exception e) {
-            log.error("❌ Silver Writer Critical Error: {}", e.getMessage()); // Replaced printStackTrace
+            log.error("❌ Silver Writer Error: {}", e.getMessage());
         }
     }
 
-    private JsonNode findResource(JsonNode entry, String type) {
-        for (JsonNode node : entry) {
-            if (node.path("resource").path("resourceType").asText().equals(type)) {
-                return node.path("resource");
-            }
+    private void saveDiagnosis(JsonNode res, String encId, String patId) {
+        String code = res.path("code").path("coding").get(0).path("code").asText();
+        String desc = res.path("code").path("text").asText();
+
+        jdbcTemplate.update(
+                "INSERT INTO silver.diagnoses (encounter_id, patient_id, diagnosis_code, diagnosis_description) VALUES (?, ?, ?, ?)",
+                encId, patId, code, desc);
+    }
+
+    private void saveObservation(JsonNode res, String encId, String patId) {
+        String type = res.path("code").path("text").asText();
+        double value = res.path("valueQuantity").path("value").asDouble();
+        String unit = res.path("valueQuantity").path("unit").asText();
+
+        jdbcTemplate.update(
+                "INSERT INTO silver.observations (encounter_id, patient_id, observation_type, observation_value, observation_unit) VALUES (?, ?, ?, ?, ?)",
+                encId, patId, type, value, unit);
+    }
+
+    private void upsertPatient(JsonNode p, String id) {
+        String fullName = p.path("name").get(0).path("given").get(0).asText() + " " + p.path("name").get(0).path("family").asText();
+        jdbcTemplate.update("""
+            INSERT INTO silver.patients (patient_id, patient_name, gender, updated_at)
+            VALUES (?, ?, ?, CURRENT_TIMESTAMP) ON CONFLICT (patient_id) DO UPDATE SET 
+            patient_name = EXCLUDED.patient_name, updated_at = CURRENT_TIMESTAMP
+            """, id, fullName, p.path("gender").asText());
+    }
+
+    private void saveEncounter(JsonNode e, String id, String pId, String json) {
+        String dept = e.path("location").get(0).path("location").path("display").asText();
+        String doc = e.path("participant").get(0).path("individual").path("display").asText();
+        jdbcTemplate.update(
+                "INSERT INTO silver.encounters (encounter_id, patient_id, admit_ts, department, attending_physician, full_fhir_json) VALUES (?, ?, ?, ?, ?, ?::jsonb)",
+                id, pId, LocalDateTime.now(), dept, doc, json);
+    }
+
+    private JsonNode findResource(JsonNode entries, String type) {
+        for (JsonNode n : entries) {
+            if (n.path("resource").path("resourceType").asText().equals(type)) return n.path("resource");
         }
         return null;
     }

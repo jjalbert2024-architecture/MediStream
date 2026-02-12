@@ -22,6 +22,7 @@ public class FileToKafkaRoute extends RouteBuilder {
                 .log("✅ SENT TO KAFKA: ${header.CamelFileName}");
     }*/
 
+    /*
     @Override
     public void configure() throws Exception {
         // .done is where files go after successful Kafka push
@@ -30,5 +31,20 @@ public class FileToKafkaRoute extends RouteBuilder {
                 .log("📩 RECEIVED: ${header.CamelFileName}")
                 .to("kafka:hospital-events-raw?brokers=localhost:9093")
                 .log("✅ SENT TO KAFKA AND MOVED TO .DONE: ${header.CamelFileName}");
+    */
+
+
+    @Override
+    public void configure() throws Exception {
+        // .done is where files go after successful Kafka push
+        from("file:{{ingest.input.path}}?move=.done&delay=1000&readLock=changed")
+                .routeId("HL7-Ingest-Route")
+                .log("📩 RECEIVED: ${header.CamelFileName}")
+                .to("kafka:hospital-events-raw?brokers=localhost:9093"
+                        + "&requestRequiredAcks=all"   // Wait for Kafka to confirm receipt
+                        + "&retries=0"                 // Fail immediately if network is down (don't buffer endlessly)
+                        + "&producerBatchSize=0")      // Send immediately, don't batch
+                .log("✅ SENT TO KAFKA AND MOVED TO .DONE: ${header.CamelFileName}");
+
     }
 }

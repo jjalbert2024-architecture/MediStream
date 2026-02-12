@@ -17,7 +17,9 @@ venv/
 # --- Docker & Data (Important!) ---
 # Do not upload your database files
 postgres_data/
-incoming_data/.done/
+
+# Ignore the simulator output folder and all contents
+**/incoming_data/
 .gitattributes
 
 # --- Logs & Temp ---
