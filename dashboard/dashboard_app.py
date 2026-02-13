@@ -22,28 +22,45 @@ def initialize_session_state():
 def render_sidebar():
     st.sidebar.header("Clinical Filters")
 
-    # Callback functions for buttons
-    def select_all(): st.session_state["selected_options"] = ["ICU", "ER", "SURGERY", "RADIOLOGY"]
-    def clear_all(): st.session_state["selected_options"] = []
+    # --- 1. Department Filter ---
+    def select_all_depts(): st.session_state["selected_options"] = ["ICU", "ER", "SURGERY", "RADIOLOGY"]
+    def clear_all_depts(): st.session_state["selected_options"] = []
 
-    # Action Buttons
-    col1, col2 = st.sidebar.columns(2)
-    with col1: st.sidebar.button("✅ All", on_click=select_all)
-    with col2: st.sidebar.button("❌ None", on_click=clear_all)
+    st.sidebar.caption("By Department")
+    c1, c2 = st.sidebar.columns(2)
+    with c1: st.sidebar.button("✅ All", key="btn_all_dept", on_click=select_all_depts)
+    with c2: st.sidebar.button("❌ None", key="btn_none_dept", on_click=clear_all_depts)
 
-    # Department Filter
     selected_depts = st.sidebar.multiselect(
-        "Filter by Department",
+        "Select Departments",
         options=["ICU", "ER", "SURGERY", "RADIOLOGY"],
-        key="selected_options"
+        key="selected_options",
+        label_visibility="collapsed"
     )
 
-    # Toggles
-    show_critical = st.sidebar.toggle("⚠️ Show Critical Only", value=False)
     st.sidebar.divider()
+
+    # --- 2. Diagnosis Filter (NEW) ---
+    st.sidebar.caption("By Diagnosis")
+
+    # We define the standard list based on our Simulator's capabilities
+    ALL_DIAGNOSES = ["Sepsis", "Acute MI", "Hypertension", "Pneumonia", "Type 2 Diabetes"]
+
+    selected_diagnoses = st.sidebar.multiselect(
+        "Select Diagnoses",
+        options=ALL_DIAGNOSES,
+        default=ALL_DIAGNOSES, # Default to showing everything
+        placeholder="Choose diagnosis..."
+    )
+
+    st.sidebar.divider()
+
+    # --- 3. Toggles ---
+    show_critical = st.sidebar.toggle("⚠️ Show Critical Only", value=False)
     auto_retry = st.sidebar.toggle("🔄 Auto-retry on disconnect", value=False)
 
-    return selected_depts, show_critical, auto_retry
+    # RETURN ALL INPUTS (Added selected_diagnoses to the return)
+    return selected_depts, selected_diagnoses, show_critical, auto_retry
 
 # --- MODULE 3: DATA INGESTION ---
 def fetch_data():
@@ -124,23 +141,36 @@ def render_charts(df):
 
     st.divider()
 
-def render_table(df, selected_depts, show_critical):
+def render_table(df, selected_depts, selected_diagnoses, show_critical):
     if df.empty:
         return
 
-    # Filter Logic
+    # --- 1. Filter by Department (FIXED LOGIC) ---
+    # Current Issue: If selected_depts is empty [], .isin([]) returns False for everyone.
+    # New Logic: If user selects "None", we assume they mean "All Departments"
+    # so we can filter purely by Diagnosis.
     if 'dept_clean' in df.columns:
-        df_display = df[df['dept_clean'].isin(selected_depts)].copy()
+        if selected_depts:  # Only filter if the user actually selected something
+            df_display = df[df['dept_clean'].isin(selected_depts)].copy()
+        else:
+            # If list is empty, don't filter. Keep all departments.
+            df_display = df.copy()
     else:
         df_display = df.copy()
 
+    # --- 2. Filter by Diagnosis ---
+    # If a diagnosis is selected, narrow down the results
+    if 'primaryDiagnosis' in df.columns and selected_diagnoses:
+        df_display = df_display[df_display['primaryDiagnosis'].isin(selected_diagnoses)]
+
+    # --- 3. Filter by Critical Status ---
     def is_critical(row): return row['heartRate'] > 100 or row['primaryDiagnosis'] == "Sepsis"
     def is_warning(row): return row['primaryDiagnosis'] in ["Acute MI", "Hypertension"]
 
     if show_critical:
         df_display = df_display[df_display.apply(lambda x: is_critical(x) or is_warning(x), axis=1)]
 
-    # Legend
+    # --- 4. Legend ---
     st.markdown("""
     <div style="margin-bottom: 10px;">
         <span style='background-color: #ff4b4b; color: white; padding: 4px; border-radius: 4px; font-weight: bold; margin-right: 8px;'>🔴 CRITICAL</span>
@@ -148,18 +178,16 @@ def render_table(df, selected_depts, show_critical):
     </div>
     """, unsafe_allow_html=True)
 
-    # Column Renaming
+    # --- 5. Column Renaming & Styling ---
     cols_map = {
         'admissionTime': 'Admitted', 'patientName': 'Patient Name', 'gender': 'Gender',
         'department': 'Location', 'doctor': 'Provider', 'primaryDiagnosis': 'Diagnosis',
         'heartRate': 'HR (bpm)', 'sysBp': 'BP (sys)'
     }
 
-    # Dynamic Column Selection
     valid_cols = [c for c in cols_map.keys() if c in df_display.columns]
     final_table = df_display[valid_cols].rename(columns=cols_map)
 
-    # Styling Logic
     def color_triage(row):
         try:
             if row['HR (bpm)'] > 100 or row['Diagnosis'] == "Sepsis":
@@ -177,7 +205,7 @@ def main():
     initialize_session_state()
 
     # 1. Render Sidebar & Get User Inputs
-    selected_depts, show_critical, auto_retry = render_sidebar()
+    selected_depts, selected_diagnoses, show_critical, auto_retry = render_sidebar()
 
     # 2. Fetch & Process Data
     raw_df, status = fetch_data()
@@ -193,7 +221,8 @@ def main():
     if not clean_df.empty:
         render_kpis(clean_df, status)
         render_charts(clean_df)
-        render_table(clean_df, selected_depts, show_critical)
+        # Pass the new filter to the table renderer
+        render_table(clean_df, selected_depts, selected_diagnoses, show_critical)
 
     # 5. Auto-Refresh Loop
     if status == "Live":
