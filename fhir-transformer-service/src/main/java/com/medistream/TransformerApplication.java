@@ -1,4 +1,4 @@
-package com.medistream.transformer;
+package com.medistream;
 
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;

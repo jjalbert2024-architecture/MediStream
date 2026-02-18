@@ -1,4 +1,4 @@
-package com.medistream.transformer;
+package com.medistream;
 
 import lombok.Data;
 import java.time.LocalDateTime;

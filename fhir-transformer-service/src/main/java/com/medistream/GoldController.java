@@ -1,4 +1,4 @@
-package com.medistream.transformer;
+package com.medistream;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.BeanPropertyRowMapper;

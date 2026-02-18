@@ -87,6 +87,12 @@
             <version>7.0.2</version>
         </dependency>
         <!-- End of FHIR -->
+
+        <dependency>
+            <groupId>org.apache.camel.springboot</groupId>
+            <artifactId>camel-jackson-starter</artifactId>
+            <version>4.4.0</version>
+        </dependency>
     </dependencies>
 
     <build>

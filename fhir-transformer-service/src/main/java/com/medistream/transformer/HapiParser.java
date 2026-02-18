@@ -1,112 +1,137 @@
 package com.medistream.transformer;
 
+import ca.uhn.fhir.context.FhirContext;
 import ca.uhn.hl7v2.DefaultHapiContext;
 import ca.uhn.hl7v2.HapiContext;
 import ca.uhn.hl7v2.model.Message;
-import ca.uhn.hl7v2.util.Terser;
-import ca.uhn.fhir.context.FhirContext;
-import org.hl7.fhir.r4.model.*;
+import ca.uhn.hl7v2.model.v25.message.ORU_R01;
+import ca.uhn.hl7v2.model.v25.segment.OBX;
+import ca.uhn.hl7v2.model.v25.segment.PID;
+import ca.uhn.hl7v2.parser.Parser;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import org.hl7.fhir.r4.model.Observation;
+import org.hl7.fhir.r4.model.Reference;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
+import org.hl7.fhir.r4.model.Narrative;
 
 @Component
 public class HapiParser {
-    private final FhirContext fhirCtx = FhirContext.forR4();
-    private final HapiContext hl7Ctx = new DefaultHapiContext();
+    @Autowired
+    private FhirContext fhirContext; // Injected from our Config
+    private final HapiContext context = new DefaultHapiContext();
+    private final ObjectMapper mapper = new ObjectMapper();
 
-    public String toFhirJson(String hl7Message) throws Exception {
-        Message parsedMessage = hl7Ctx.getGenericParser().parse(hl7Message);
-        Terser terser = new Terser(parsedMessage);
+    public String toFhirJson(String rawJson) {
+        try {
+            JsonNode root = mapper.readTree(rawJson);
+            Observation obs = new Observation();
 
-        Bundle bundle = new Bundle();
-        bundle.setType(Bundle.BundleType.TRANSACTION);
+            // Standard FHIR Mapping
+            obs.setSubject(new Reference("Patient/" + root.path("patientId").asText()));
+            obs.setEncounter(new Reference("Encounter/" + root.path("encounterId").asText()));
 
-        // 1. Core Segments
-        bundle.addEntry().setResource(mapMSHToMessageHeader(terser));
-        Patient p = mapPIDToPatient(terser);
-        bundle.addEntry().setResource(p);
-        bundle.addEntry().setResource(mapPV1ToEncounter(terser, p.getId()));
+            // Metadata Enrichment (The 'Intelligence' Part)
+            ObjectNode provenance = mapper.createObjectNode();
+            provenance.put("source", "Python_Simulator_v2");
+            provenance.put("ingestion_ts", System.currentTimeMillis());
 
-        // 2. Clinical Segments (DG1 & OBX)
-        if (hasSegment(terser, "/.DG1-1")) {
-            bundle.addEntry().setResource(mapDG1ToCondition(terser, p.getId()));
+            // We attach the provenance as a custom extension or a comment for the SilverWriter to find
+            // 1. Create the Narrative object
+            Narrative text = new Narrative();
+
+            // 2. Set the status (Required in FHIR)
+            text.setStatus(Narrative.NarrativeStatus.GENERATED);
+
+            // 3. Set the content (The div must be wrapped in <div> tags)
+            text.setDivAsString("<div xmlns=\"http://www.w3.org/1999/xhtml\">" + provenance.toString() + "</div>");
+
+            // 4. Now pass the finished object to the Observation
+            obs.setText(text);
+            
+
+            return fhirContext.newJsonParser().encodeResourceToString(obs);
+        } catch (Exception e) {
+            return rawJson;
         }
+    }
 
-        for (int i = 0; i < 2; i++) {
-            if (hasSegment(terser, "/.OBX(" + i + ")-1")) {
-                bundle.addEntry().setResource(mapOBXToObservation(terser, p.getId(), i));
+    // =================================================================================
+    // STRATEGY 1: MODERN JSON PARSER
+    // =================================================================================
+    private String convertSimulatorJsonToInternalFormat(String jsonStr) {
+        // LOG: Let the developer know we hit the JSON path
+        System.out.println("⚡️ HapiParser: Detected JSON format. Converting Clinical Story...");
+
+        try {
+            JsonNode raw = mapper.readTree(jsonStr);
+            ObjectNode fhirLike = mapper.createObjectNode();
+
+            // 1. Map Core Identifiers
+            fhirLike.put("resourceType", "Observation");
+            fhirLike.putObject("subject").put("reference", "Patient/" + raw.path("patientId").asText());
+
+            // 2. Map Vital Sign (Primary: Heart Rate)
+            fhirLike.putObject("code").put("text", "Heart Rate");
+            fhirLike.putObject("valueQuantity")
+                    .put("value", raw.path("heartRate").asDouble())
+                    .put("unit", "bpm");
+
+            // 3. Map Clinical Context
+            fhirLike.put("status", raw.path("status").asText("Unknown"));
+            fhirLike.put("doctorNote", raw.path("doctorNote").asText("Routine Vitals"));
+
+            // 4. Preserve Timestamp
+            fhirLike.put("effectiveDateTime", raw.path("timestamp").asText());
+
+            return fhirLike.toString();
+
+        } catch (Exception e) {
+            System.err.println("❌ JSON Parsing Failed: " + e.getMessage());
+            return "{}";
+        }
+    }
+
+    // =================================================================================
+    // STRATEGY 2: LEGACY HL7 v2 PARSER
+    // =================================================================================
+    private String parseHl7(String message) {
+        // LOG: Let the developer know we hit the Legacy path
+        System.out.println("🔧 HapiParser: Detected Legacy HL7v2 format. Parsing...");
+
+        try {
+            Parser p = context.getPipeParser();
+            Message hapiMsg = p.parse(message);
+
+            if (hapiMsg instanceof ORU_R01) {
+                ORU_R01 oru = (ORU_R01) hapiMsg;
+
+                OBX obx = oru.getPATIENT_RESULT().getORDER_OBSERVATION().getOBSERVATION().getOBX();
+                PID pid = oru.getPATIENT_RESULT().getPATIENT().getPID();
+
+                ObjectNode json = mapper.createObjectNode();
+                json.put("resourceType", "Observation");
+
+                json.putObject("code").put("text", obx.getObservationIdentifier().getText().getValue());
+
+                try {
+                    String valStr = obx.getObservationValue(0).getData().toString();
+                    json.putObject("valueQuantity")
+                            .put("value", Double.parseDouble(valStr))
+                            .put("unit", obx.getUnits().getIdentifier().getValue());
+                } catch (Exception ex) {
+                    json.putObject("valueQuantity").put("value", 0.0).put("unit", "N/A");
+                }
+
+                json.putObject("subject").put("reference", "Patient/" + pid.getPatientID().getIDNumber().getValue());
+
+                return json.toString();
             }
+        } catch (Exception e) {
+            System.err.println("❌ HL7 Parsing Failed: " + e.getMessage());
         }
-
-        return fhirCtx.newJsonParser().setPrettyPrint(true).encodeResourceToString(bundle);
-    }
-
-    // --- CORE MAPPING METHODS (FIXES YOUR ERRORS) ---
-
-    private MessageHeader mapMSHToMessageHeader(Terser t) throws Exception {
-        MessageHeader header = new MessageHeader();
-        header.setSource(new MessageHeader.MessageSourceComponent()
-                .setName(t.get("/.MSH-3"))); // Sending App
-        return header;
-    }
-
-    private Patient mapPIDToPatient(Terser t) throws Exception {
-        Patient p = new Patient();
-        p.setId(t.get("/.PID-3-1")); // MRN
-        p.addName().setFamily(t.get("/.PID-5-1")).addGiven(t.get("/.PID-5-2"));
-
-        String gender = t.get("/.PID-8");
-        if ("M".equalsIgnoreCase(gender)) p.setGender(Enumerations.AdministrativeGender.MALE);
-        else if ("F".equalsIgnoreCase(gender)) p.setGender(Enumerations.AdministrativeGender.FEMALE);
-
-        return p;
-    }
-
-    private Encounter mapPV1ToEncounter(Terser t, String patientId) throws Exception {
-        Encounter e = new Encounter();
-        e.setStatus(Encounter.EncounterStatus.INPROGRESS);
-        e.setSubject(new Reference("Patient/" + patientId));
-
-        // Department and Room
-        String dept = t.get("/.PV1-3-1");
-        String room = t.get("/.PV1-3-2");
-        e.addLocation().setLocation(new Reference().setDisplay(dept + " Room: " + room));
-
-        // Attending Doctor
-        String docName = t.get("/.PV1-7-2");
-        if (docName != null) {
-            e.addParticipant().setIndividual(new Reference().setDisplay("Dr. " + docName));
-        }
-        return e;
-    }
-
-    // --- CLINICAL MAPPING METHODS ---
-
-    private Condition mapDG1ToCondition(Terser t, String patId) throws Exception {
-        Condition c = new Condition();
-        c.setSubject(new Reference("Patient/" + patId));
-        String code = t.get("/.DG1-3-1");
-        String display = t.get("/.DG1-3-2");
-        c.setCode(new CodeableConcept().setText(display)
-                .addCoding(new Coding().setCode(code).setDisplay(display)));
-        return c;
-    }
-
-    private Observation mapOBXToObservation(Terser t, String patId, int rep) throws Exception {
-        Observation obs = new Observation();
-        obs.setSubject(new Reference("Patient/" + patId));
-        obs.setStatus(Observation.ObservationStatus.FINAL);
-
-        String code = t.get("/.OBX(" + rep + ")-3-1");
-        String text = t.get("/.OBX(" + rep + ")-3-2");
-        obs.setCode(new CodeableConcept().setText(text).addCoding(new Coding().setCode(code).setDisplay(text)));
-
-        String val = t.get("/.OBX(" + rep + ")-5");
-        String unit = t.get("/.OBX(" + rep + ")-6");
-        obs.setValue(new Quantity().setValue(Double.parseDouble(val)).setUnit(unit));
-        return obs;
-    }
-
-    private boolean hasSegment(Terser t, String path) {
-        try { return t.get(path) != null; } catch (Exception e) { return false; }
+        return "{}";
     }
 }
