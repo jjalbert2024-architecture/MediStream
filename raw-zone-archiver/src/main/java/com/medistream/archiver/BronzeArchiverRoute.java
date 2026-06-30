@@ -9,7 +9,9 @@ public class BronzeArchiverRoute extends RouteBuilder {
     @Override
     public void configure() throws Exception {
         // 1. Consume from the raw Kafka topic
-        from("kafka:hospital-events-raw?brokers=localhost:9093&autoOffsetReset=earliest")
+        from("kafka:hospital-events-raw?brokers=localhost:9093" +
+                "&groupId=archiver-v1" +
+                "&autoOffsetReset=latest")
                 .routeId("Bronze-Archiver-Route")
                 .log("📥 Archiving Record: ${header.CamelFileName}")
 

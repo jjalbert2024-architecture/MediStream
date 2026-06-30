@@ -34,8 +34,9 @@ public class QualityGuardrails {
      * Clinical Logic Gate: Ensures values make medical sense.
      */
     public boolean checkClinicalRange(String type, double value) {
-        if ("Heart Rate".equalsIgnoreCase(type)) return value > 0 && value < 300;
-        if ("Blood Glucose".equalsIgnoreCase(type)) return value > 0 && value < 1000;
+        if ("Heart Rate".equalsIgnoreCase(type))  return value > 0   && value < 300;
+        if ("Systolic BP".equalsIgnoreCase(type))  return value > 40  && value < 300;
+        if ("Blood Glucose".equalsIgnoreCase(type)) return value > 0  && value < 1000;
         return true;
     }
 }

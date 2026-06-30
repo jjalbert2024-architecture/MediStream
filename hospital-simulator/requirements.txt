@@ -1,5 +1,6 @@
 # --- Day 1: Data Generation ---
 Faker==22.5.1
+kafka-python==3.0.7
 
 # --- Day 6: Quality Gates & Database ---
 pandas==2.2.0
