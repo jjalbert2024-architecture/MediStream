@@ -9,12 +9,17 @@ Run any time after the Silver Refiner has processed messages:
   .venv/bin/python src/inspector.py
 """
 
+import os
 import pandas as pd
 from sqlalchemy import create_engine, text
 from datetime import datetime
 
 # --- CONNECTION ---
-DB_URL = "postgresql+psycopg2://admin:password123@localhost:5433/medistream_poc"
+# Defaults to localhost for local dev; set DATABASE_URL when running in Docker
+DB_URL = os.environ.get(
+    "DATABASE_URL",
+    "postgresql+psycopg2://admin:password123@localhost:5433/medistream_poc"
+)
 engine = create_engine(DB_URL)
 
 # --- HELPERS ---

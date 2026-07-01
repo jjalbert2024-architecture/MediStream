@@ -1,3 +1,4 @@
+import os
 import random
 import uuid
 from datetime import datetime, timedelta
@@ -5,7 +6,8 @@ from faker import Faker
 from kafka import KafkaProducer
 
 # --- CONFIGURATION ---
-KAFKA_BROKER   = "localhost:9093"
+# KAFKA_BROKER defaults to localhost for local dev; set to "kafka:9092" when running in Docker
+KAFKA_BROKER   = os.environ.get("KAFKA_BROKER", "localhost:9093")
 KAFKA_TOPIC    = "hospital-events-raw"
 GOOD_PATIENTS  = 80
 BAD_PATIENTS   = 20
