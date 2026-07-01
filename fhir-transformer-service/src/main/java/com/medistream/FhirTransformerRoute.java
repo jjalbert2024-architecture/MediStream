@@ -16,7 +16,7 @@ public class FhirTransformerRoute extends RouteBuilder {
     public void configure() throws Exception {
 
         // 1. CONSUME FROM BRONZE (RAW HL7 PIPES)
-        from("kafka:hospital-events-raw?brokers=localhost:9093" +
+        from("kafka:hospital-events-raw?brokers={{camel.component.kafka.brokers}}" +
                 "&groupId=transformer-v2" +
                 "&autoOffsetReset=latest")
                 .routeId("MediStream-Legacy-Transformer")

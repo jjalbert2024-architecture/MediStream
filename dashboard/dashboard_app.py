@@ -1,3 +1,4 @@
+import os
 import streamlit as st
 import pandas as pd
 import requests
@@ -5,7 +6,8 @@ import time
 from datetime import datetime
 
 # --- CONSTANTS ---
-API_URL = "http://localhost:8083/api/gold/command-center"
+# Defaults to localhost for local dev; set GOLD_API_URL when running in Docker
+API_URL = os.environ.get("GOLD_API_URL", "http://localhost:8083/api/gold/command-center")
 REFRESH_RATE = 5  # seconds
 ALL_DEPTS = ["ICU", "ER", "SURGERY", "RADIOLOGY"]
 ALL_DIAGNOSES = ["Sepsis", "Acute MI", "Hypertension", "Pneumonia", "Type 2 Diabetes"]

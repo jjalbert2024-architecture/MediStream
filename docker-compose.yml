@@ -1,5 +1,3 @@
-version: '3.8'
-
 services:
   # --- 1. The Message Broker (Kafka + Zookeeper) ---
   zookeeper:
@@ -50,3 +48,70 @@ services:
       POSTGRES_DB: medistream_poc
     volumes:
       - ./postgres_data:/var/lib/postgresql/data
+      # Auto-creates bronze/silver/gold schemas + tables + the Gold view on first startup
+      - ./init.sql:/docker-entrypoint-initdb.d/init.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U admin -d medistream_poc"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # --- 4. Bronze Archiver — Kafka → bronze.hl7_raw (raw audit) ---
+  raw-zone-archiver:
+    build: ./raw-zone-archiver
+    depends_on:
+      kafka:
+        condition: service_started
+      postgres-medistream:
+        condition: service_healthy
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-medistream:5432/medistream_poc
+      CAMEL_COMPONENT_KAFKA_BROKERS: kafka:9092
+    restart: on-failure
+
+  # --- 5. FHIR Transformer — Kafka → Silver schema + Gold REST API ---
+  fhir-transformer-service:
+    build: ./fhir-transformer-service
+    depends_on:
+      kafka:
+        condition: service_started
+      postgres-medistream:
+        condition: service_healthy
+    ports:
+      - "8083:8083"
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-medistream:5432/medistream_poc
+      CAMEL_COMPONENT_KAFKA_BROKERS: kafka:9092
+    restart: on-failure
+
+  # --- 6. Streamlit Dashboard — live clinical command center ---
+  dashboard:
+    build: ./dashboard
+    depends_on:
+      - fhir-transformer-service
+    ports:
+      - "8501:8501"
+    environment:
+      GOLD_API_URL: http://fhir-transformer-service:8083/api/gold/command-center
+    restart: on-failure
+
+  # --- 7. Hospital Simulator — one-shot cohort generator (opt-in) ---
+  # Run manually with: docker compose --profile tools run --rm hospital-simulator
+  hospital-simulator:
+    build: ./hospital-simulator
+    depends_on:
+      - kafka
+    environment:
+      KAFKA_BROKER: kafka:9092
+    profiles: ["tools"]
+
+  # --- 8. Quality Auditor — one-shot Silver scan (opt-in) ---
+  # Run manually with: docker compose --profile tools run --rm quality-gate
+  quality-gate:
+    build: ./quality-gate
+    depends_on:
+      postgres-medistream:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+psycopg2://admin:password123@postgres-medistream:5432/medistream_poc
+    profiles: ["tools"]
