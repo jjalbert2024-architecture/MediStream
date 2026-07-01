@@ -1,0 +1,211 @@
+<mxfile host="app.diagrams.net" modified="2026-06-30" version="21.0.0">
+  <diagram name="MediStream Architecture" id="medistream-arch">
+    <mxGraphModel dx="1600" dy="900" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1900" pageHeight="1100" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <!-- TITLE -->
+        <mxCell id="title" value="MediStream — Real-Time Clinical Data Pipeline" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;whiteSpace=wrap;fontSize=22;fontStyle=1;fontColor=#1a1a2e;" vertex="1" parent="1">
+          <mxGeometry x="300" y="20" width="1100" height="40" as="geometry" />
+        </mxCell>
+
+        <!-- ══════════════ COLUMN 1: DATA INGESTION ══════════════ -->
+        <mxCell id="col1-bg" value="Data Ingestion" style="swimlane;startSize=30;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=13;fontStyle=1;rounded=1;" vertex="1" parent="1">
+          <mxGeometry x="30" y="80" width="220" height="580" as="geometry" />
+        </mxCell>
+
+        <mxCell id="simulator" value="clinical_story_simulator.py" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#6c8ebf;fontSize=11;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="50" y="130" width="180" height="30" as="geometry" />
+        </mxCell>
+
+        <mxCell id="sim-desc" value="Generates 80 good + 20 bad HL7 v2 records. Publishes directly to Kafka via kafka-python." style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="50" y="165" width="180" height="60" as="geometry" />
+        </mxCell>
+
+        <mxCell id="bad-title" value="⚠️  20 Intentional Bad Records" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;fontSize=11;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="50" y="260" width="180" height="30" as="geometry" />
+        </mxCell>
+
+        <mxCell id="bad-desc" value="4× HR &gt; 300 → Java blocks&#xa;3× SBP &lt; 40 → Java blocks&#xa;4× missing gender&#xa;4× missing doctor&#xa;3× Sepsis + low HR&#xa;2× no diagnosis" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;fontSize=10;align=left;spacingLeft=8;" vertex="1" parent="1">
+          <mxGeometry x="50" y="295" width="180" height="100" as="geometry" />
+        </mxCell>
+
+        <!-- ══════════════ COLUMN 2: KAFKA ══════════════ -->
+        <mxCell id="col2-bg" value="Message Bus" style="swimlane;startSize=30;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=13;fontStyle=1;rounded=1;" vertex="1" parent="1">
+          <mxGeometry x="270" y="80" width="180" height="580" as="geometry" />
+        </mxCell>
+
+        <mxCell id="kafka-title" value="Apache Kafka" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#82b366;fontSize=11;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="285" y="130" width="150" height="30" as="geometry" />
+        </mxCell>
+
+        <mxCell id="kafka-topic-box" value="Topic: hospital-events-raw&#xa;Broker: localhost:9093&#xa;&#xa;100 messages per run.&#xa;Two consumer groups&#xa;read independently." style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="285" y="165" width="150" height="100" as="geometry" />
+        </mxCell>
+
+        <mxCell id="kafka-group1" value="Consumer Group:&#xa;archiver-v1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="285" y="290" width="150" height="40" as="geometry" />
+        </mxCell>
+
+        <mxCell id="kafka-group2" value="Consumer Group:&#xa;transformer-v2" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="285" y="350" width="150" height="40" as="geometry" />
+        </mxCell>
+
+        <!-- ══════════════ COLUMN 3: BRONZE ══════════════ -->
+        <mxCell id="col3-bg" value="Bronze Layer — Raw Audit" style="swimlane;startSize=30;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=13;fontStyle=1;rounded=1;" vertex="1" parent="1">
+          <mxGeometry x="470" y="80" width="210" height="260" as="geometry" />
+        </mxCell>
+
+        <mxCell id="archiver-box" value="Raw Zone Archiver&#xa;(BronzeArchiverRoute.java)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#d6b656;fontSize=11;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="485" y="125" width="180" height="40" as="geometry" />
+        </mxCell>
+
+        <mxCell id="archiver-desc" value="Java / Apache Camel&#xa;groupId = archiver-v1&#xa;autoOffsetReset = latest&#xa;&#xa;Writes raw HL7 string&#xa;to bronze.hl7_raw." style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="485" y="170" width="180" height="90" as="geometry" />
+        </mxCell>
+
+        <mxCell id="bronze-db" value="bronze.hl7_raw&#xa;PostgreSQL :5433&#xa;100 rows | append-only audit" style="shape=mxgraph.flowchart.database;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="530" y="275" width="120" height="70" as="geometry" />
+        </mxCell>
+
+        <!-- ══════════════ COLUMN 3 (lower): SILVER ══════════════ -->
+        <mxCell id="col3b-bg" value="Silver Layer — FHIR Structured" style="swimlane;startSize=30;fillColor=#f8cecc;strokeColor=#b85450;fontSize=13;fontStyle=1;rounded=1;" vertex="1" parent="1">
+          <mxGeometry x="470" y="360" width="210" height="300" as="geometry" />
+        </mxCell>
+
+        <mxCell id="transformer-box" value="FHIR Transformer&#xa;(FhirTransformerRoute.java)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#b85450;fontSize=11;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="485" y="405" width="180" height="40" as="geometry" />
+        </mxCell>
+
+        <mxCell id="transformer-desc" value="Java / Apache Camel&#xa;groupId = transformer-v2&#xa;autoOffsetReset = latest&#xa;&#xa;Parses MSH, PID, PV1, DG1, OBX.&#xa;QualityGuardrails blocks&#xa;HR &gt; 300 and SBP &lt; 40." style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="485" y="450" width="180" height="100" as="geometry" />
+        </mxCell>
+
+        <mxCell id="silver-db" value="Silver Schema (PostgreSQL :5433)&#xa;patients: 93&#xa;encounters: 93&#xa;diagnoses: 91&#xa;observations: 186&#xa;quality_logs: 20" style="shape=mxgraph.flowchart.database;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="510" y="560" width="150" height="90" as="geometry" />
+        </mxCell>
+
+        <!-- ══════════════ COLUMN 4: GOLD ══════════════ -->
+        <mxCell id="col4-bg" value="Gold Layer — Curated Views" style="swimlane;startSize=30;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=13;fontStyle=1;rounded=1;" vertex="1" parent="1">
+          <mxGeometry x="700" y="80" width="220" height="580" as="geometry" />
+        </mxCell>
+
+        <mxCell id="gold-view-box" value="gold.clinical_command_center" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#9673a6;fontSize=11;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="715" y="125" width="190" height="30" as="geometry" />
+        </mxCell>
+
+        <mxCell id="gold-view-desc" value="PostgreSQL VIEW&#xa;&#xa;Joins encounters + patients&#xa;+ diagnoses + observations.&#xa;&#xa;Columns: encounter_id,&#xa;admission_time, patient_name,&#xa;gender, department, doctor,&#xa;primary_diagnosis,&#xa;heart_rate, sys_bp." style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="715" y="160" width="190" height="150" as="geometry" />
+        </mxCell>
+
+        <mxCell id="gold-api-box" value="Gold REST API&#xa;(GoldController.java)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#9673a6;fontSize=11;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="715" y="335" width="190" height="30" as="geometry" />
+        </mxCell>
+
+        <mxCell id="gold-api-desc" value="GET /api/gold/command-center&#xa;Spring Boot :8083&#xa;Returns List&lt;DashboardDTO&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="715" y="370" width="190" height="60" as="geometry" />
+        </mxCell>
+
+        <mxCell id="quality-box" value="Quality Gate (inspector.py)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#9673a6;fontSize=11;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="715" y="455" width="190" height="30" as="geometry" />
+        </mxCell>
+
+        <mxCell id="quality-desc" value="Python / Pandas / SQLAlchemy&#xa;&#xa;9 rules: HR range, SBP range,&#xa;orphaned obs, missing gender,&#xa;missing doctor, no diagnosis,&#xa;Sepsis+low HR, duplicates.&#xa;&#xa;Reads Silver → writes&#xa;13 violations to quality_logs." style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="715" y="490" width="190" height="130" as="geometry" />
+        </mxCell>
+
+        <!-- ══════════════ COLUMN 5: PRESENTATION ══════════════ -->
+        <mxCell id="col5-bg" value="Presentation Layer" style="swimlane;startSize=30;fillColor=#f0f0f0;strokeColor=#666666;fontSize=13;fontStyle=1;rounded=1;" vertex="1" parent="1">
+          <mxGeometry x="940" y="80" width="220" height="580" as="geometry" />
+        </mxCell>
+
+        <mxCell id="streamlit-box" value="Streamlit Dashboard&#xa;(dashboard_app.py)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#666666;fontSize=11;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="955" y="125" width="190" height="40" as="geometry" />
+        </mxCell>
+
+        <mxCell id="streamlit-desc" value="localhost:8501&#xa;&#xa;Live views:&#xa;• Bed Occupancy by Dept&#xa;• Triage Alerts (HR / SBP)&#xa;• Diagnosis Distribution&#xa;• Quality Violations&#xa;• Patient Command Center" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f0f0f0;strokeColor=#666666;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="955" y="170" width="190" height="130" as="geometry" />
+        </mxCell>
+
+        <mxCell id="pg-box" value="PostgreSQL&#xa;medistream_poc :5433&#xa;&#xa;Schemas:&#xa;bronze / silver / gold" style="shape=mxgraph.flowchart.database;whiteSpace=wrap;html=1;fillColor=#f0f0f0;strokeColor=#666666;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="985" y="390" width="140" height="100" as="geometry" />
+        </mxCell>
+
+        <!-- ══════════════ LEGEND ══════════════ -->
+        <mxCell id="legend-box" value="Legend&#xa;━━  Data flow&#xa;╌╌  Audit / quality write&#xa;&#xa;Phase 5 Verified Results&#xa;Bronze rows: 100&#xa;Silver encounters: 93&#xa;Java-blocked: 7 → quality_logs&#xa;Python-flagged: 13 → quality_logs&#xa;Total violations: 20" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontSize=11;align=left;spacingLeft=10;verticalAlign=top;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="1190" y="80" width="230" height="210" as="geometry" />
+        </mxCell>
+
+        <mxCell id="ports-box" value="Services &amp; Ports&#xa;Kafka Broker:    9093&#xa;Kafka UI:        8081&#xa;PostgreSQL:      5433&#xa;Transformer API: 8083&#xa;Streamlit:       8501&#xa;ZooKeeper:       2181" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontSize=11;align=left;spacingLeft=10;verticalAlign=top;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="1190" y="310" width="230" height="160" as="geometry" />
+        </mxCell>
+
+        <!-- ══════════════ ARROWS ══════════════ -->
+
+        <!-- Simulator → Kafka -->
+        <mxCell id="a1" style="edgeStyle=orthogonalEdgeStyle;strokeColor=#6c8ebf;strokeWidth=2;exitX=1;exitY=0.4;exitDx=0;exitDy=0;entryX=0;entryY=0.4;entryDx=0;entryDy=0;" edge="1" source="sim-desc" target="kafka-topic-box" parent="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="a1-lbl" value="HL7 v2 via kafka-python" style="edgeLabel;html=1;fontSize=9;fontColor=#6c8ebf;align=center;" vertex="1" connectable="0" parent="a1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- Kafka → Archiver (via group1) -->
+        <mxCell id="a2" style="edgeStyle=orthogonalEdgeStyle;strokeColor=#d6b656;strokeWidth=2;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" edge="1" source="kafka-group1" target="archiver-desc" parent="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- Kafka → Transformer (via group2) -->
+        <mxCell id="a3" style="edgeStyle=orthogonalEdgeStyle;strokeColor=#b85450;strokeWidth=2;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.3;entryDx=0;entryDy=0;" edge="1" source="kafka-group2" target="transformer-desc" parent="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- Archiver → bronze.hl7_raw -->
+        <mxCell id="a4" style="edgeStyle=orthogonalEdgeStyle;strokeColor=#d6b656;strokeWidth=2;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" source="archiver-desc" target="bronze-db" parent="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- Transformer → silver-db -->
+        <mxCell id="a5" style="edgeStyle=orthogonalEdgeStyle;strokeColor=#b85450;strokeWidth=2;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" source="transformer-desc" target="silver-db" parent="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- silver-db → gold-view -->
+        <mxCell id="a6" style="edgeStyle=orthogonalEdgeStyle;strokeColor=#9673a6;strokeWidth=2;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" edge="1" source="silver-db" target="gold-view-desc" parent="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="a6-lbl" value="SQL VIEW JOIN" style="edgeLabel;html=1;fontSize=9;fontColor=#9673a6;" vertex="1" connectable="0" parent="a6">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- gold-view → gold-api -->
+        <mxCell id="a7" style="edgeStyle=orthogonalEdgeStyle;strokeColor=#9673a6;strokeWidth=2;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" source="gold-view-desc" target="gold-api-desc" parent="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- gold-api → Streamlit -->
+        <mxCell id="a8" style="edgeStyle=orthogonalEdgeStyle;strokeColor=#666666;strokeWidth=2;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" edge="1" source="gold-api-desc" target="streamlit-desc" parent="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="a8-lbl" value="REST JSON" style="edgeLabel;html=1;fontSize=9;" vertex="1" connectable="0" parent="a8">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- quality-gate reads/writes silver-db (dashed) -->
+        <mxCell id="a9" style="edgeStyle=orthogonalEdgeStyle;strokeColor=#9673a6;strokeWidth=2;dashed=1;exitX=0;exitY=0.5;exitDx=0;exitDy=0;entryX=1;entryY=0.5;entryDx=0;entryDy=0;" edge="1" source="quality-desc" target="silver-db" parent="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="a9-lbl" value="reads + writes quality_logs" style="edgeLabel;html=1;fontSize=9;fontColor=#9673a6;" vertex="1" connectable="0" parent="a9">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- Streamlit → postgres -->
+        <mxCell id="a10" style="edgeStyle=orthogonalEdgeStyle;strokeColor=#666666;strokeWidth=2;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" source="streamlit-desc" target="pg-box" parent="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

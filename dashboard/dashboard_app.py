@@ -4,7 +4,7 @@ import requests
 import time
 
 # --- CONSTANTS ---
-API_URL = "http://localhost:8082/api/gold/command-center"
+API_URL = "http://localhost:8083/api/gold/command-center"
 REFRESH_RATE = 5  # seconds
 
 # --- MODULE 1: PAGE CONFIGURATION ---
@@ -55,12 +55,28 @@ def render_sidebar():
 
     st.sidebar.divider()
 
-    # --- 3. Toggles ---
+    # --- 3. Gender Filter ---
+    st.sidebar.caption("By Gender")
+    selected_genders = st.sidebar.multiselect(
+        "Select Gender",
+        options=["M", "F"],
+        default=["M", "F"],
+        label_visibility="collapsed"
+    )
+
+    st.sidebar.divider()
+
+    # --- 4. Patient Search ---
+    search_name = st.sidebar.text_input("🔍 Search Patient Name", placeholder="e.g. Smith")
+
+    st.sidebar.divider()
+
+    # --- 5. Toggles ---
     show_critical = st.sidebar.toggle("⚠️ Show Critical Only", value=False)
     auto_retry = st.sidebar.toggle("🔄 Auto-retry on disconnect", value=False)
 
-    # RETURN ALL INPUTS (Added selected_diagnoses to the return)
-    return selected_depts, selected_diagnoses, show_critical, auto_retry
+    # RETURN ALL INPUTS
+    return selected_depts, selected_diagnoses, selected_genders, search_name, show_critical, auto_retry
 
 # --- MODULE 3: DATA INGESTION ---
 def fetch_data():
@@ -96,6 +112,34 @@ def process_data(df):
             df[col] = df[col].round(0).astype(int)
 
     return df
+
+# --- MODULE 4b: FILTERING (shared by KPIs, charts, and table) ---
+def apply_filters(df, selected_depts, selected_diagnoses, selected_genders, search_name, show_critical):
+    """Applies all sidebar filters once so KPIs, charts, and the table stay in sync."""
+    if df.empty:
+        return df
+
+    df_f = df.copy()
+
+    if 'dept_clean' in df_f.columns and selected_depts:
+        df_f = df_f[df_f['dept_clean'].isin(selected_depts)]
+
+    if 'primaryDiagnosis' in df_f.columns and selected_diagnoses:
+        df_f = df_f[df_f['primaryDiagnosis'].isin(selected_diagnoses)]
+
+    if 'gender' in df_f.columns and selected_genders:
+        df_f = df_f[df_f['gender'].isin(selected_genders)]
+
+    if search_name and 'patientName' in df_f.columns:
+        df_f = df_f[df_f['patientName'].str.contains(search_name, case=False, na=False)]
+
+    def is_critical(row): return row.get('heartRate', 0) > 100 or row.get('primaryDiagnosis') == "Sepsis"
+    def is_warning(row): return row.get('primaryDiagnosis') in ["Acute MI", "Hypertension"]
+
+    if show_critical and {'heartRate', 'primaryDiagnosis'}.issubset(df_f.columns):
+        df_f = df_f[df_f.apply(lambda x: is_critical(x) or is_warning(x), axis=1)]
+
+    return df_f
 
 # --- MODULE 5: UI RENDERING ---
 def render_kpis(df, status):
@@ -141,36 +185,12 @@ def render_charts(df):
 
     st.divider()
 
-def render_table(df, selected_depts, selected_diagnoses, show_critical):
-    if df.empty:
+def render_table(df_display):
+    if df_display.empty:
+        st.info("No patients match the current filters.")
         return
 
-    # --- 1. Filter by Department (FIXED LOGIC) ---
-    # Current Issue: If selected_depts is empty [], .isin([]) returns False for everyone.
-    # New Logic: If user selects "None", we assume they mean "All Departments"
-    # so we can filter purely by Diagnosis.
-    if 'dept_clean' in df.columns:
-        if selected_depts:  # Only filter if the user actually selected something
-            df_display = df[df['dept_clean'].isin(selected_depts)].copy()
-        else:
-            # If list is empty, don't filter. Keep all departments.
-            df_display = df.copy()
-    else:
-        df_display = df.copy()
-
-    # --- 2. Filter by Diagnosis ---
-    # If a diagnosis is selected, narrow down the results
-    if 'primaryDiagnosis' in df.columns and selected_diagnoses:
-        df_display = df_display[df_display['primaryDiagnosis'].isin(selected_diagnoses)]
-
-    # --- 3. Filter by Critical Status ---
-    def is_critical(row): return row['heartRate'] > 100 or row['primaryDiagnosis'] == "Sepsis"
-    def is_warning(row): return row['primaryDiagnosis'] in ["Acute MI", "Hypertension"]
-
-    if show_critical:
-        df_display = df_display[df_display.apply(lambda x: is_critical(x) or is_warning(x), axis=1)]
-
-    # --- 4. Legend ---
+    # --- Legend ---
     st.markdown("""
     <div style="margin-bottom: 10px;">
         <span style='background-color: #ff4b4b; color: white; padding: 4px; border-radius: 4px; font-weight: bold; margin-right: 8px;'>🔴 CRITICAL</span>
@@ -205,7 +225,7 @@ def main():
     initialize_session_state()
 
     # 1. Render Sidebar & Get User Inputs
-    selected_depts, selected_diagnoses, show_critical, auto_retry = render_sidebar()
+    selected_depts, selected_diagnoses, selected_genders, search_name, show_critical, auto_retry = render_sidebar()
 
     # 2. Fetch & Process Data
     raw_df, status = fetch_data()
@@ -217,12 +237,15 @@ def main():
         if st.button("🔄 Retry Connection Now", type="primary"):
             st.rerun()
 
-    # 4. Render Dashboard Components
+    # 4. Apply filters once, then render all components from the same filtered set
     if not clean_df.empty:
-        render_kpis(clean_df, status)
-        render_charts(clean_df)
-        # Pass the new filter to the table renderer
-        render_table(clean_df, selected_depts, selected_diagnoses, show_critical)
+        filtered_df = apply_filters(
+            clean_df, selected_depts, selected_diagnoses,
+            selected_genders, search_name, show_critical
+        )
+        render_kpis(filtered_df, status)
+        render_charts(filtered_df)
+        render_table(filtered_df)
 
     # 5. Auto-Refresh Loop
     if status == "Live":
